@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gerador de Figurinha com Som</title>
+  <style>
+    body { font-family: sans-serif; background: #121212; color: #fff; text-align: center; padding: 20px; }
+    .galeria { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 15px 0; }
+    .item { border: 2px solid #333; padding: 10px; border-radius: 8px; cursor: pointer; background: #1e1e1e; }
+    .item.selecionado { border-color: #25D366; background: #1b3826; }
+    .item img { width: 80px; height: 80px; object-fit: contain; display: block; }
+    button { background: #25D366; color: #000; border: none; padding: 12px 24px; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; margin-top: 20px; }
+    button:disabled { background: #555; cursor: not-allowed; }
+    video { display: block; margin: 20px auto; max-width: 250px; border-radius: 12px; }
+  </style>
+</head>
+<body>
+
+  <h2>1. Escolha a Figurinha</h2>
+  <div class="galeria" id="lista-figurinhas"></div>
+
+  <h2>2. Escolha o Áudio</h2>
+  <div class="galeria" id="lista-audios"></div>
+
+  <button id="btn-gerar" onclick="gerarVideo()">Gerar Figurinha com Som</button>
+  <p id="status"></p>
+
+  <video id="resultado" controls style="display:none;"></video>
+  <button id="btn-compartilhar" style="display:none; background:#128C7E; color:#fff;">Compartilhar no WhatsApp</button>
+
+  <script>
+    const figurinhas = [
+      { nome: "Meme 1", arquivo: "meme1.png" },
+      { nome: "Meme 2", arquivo: "meme2.png" }
+    ];
+
+    const audios = [
+      { nome: "Som 1", arquivo: "som1.mp3" },
+      { nome: "Som 2", arquivo: "som2.mp3" }
+    ];
+
+    let figSelecionada = null;
+    let audioSelecionado = null;
+    let arquivoGerado = null;
+
+    const divFig = document.getElementById('lista-figurinhas');
+    figurinhas.forEach(f => {
+      const el = document.createElement('div');
+      el.className = 'item';
+      el.innerHTML = `<img src="${f.arquivo}" alt="${f.nome}"><span>${f.nome}</span>`;
+      el.onclick = () => {
+        document.querySelectorAll('#lista-figurinhas .item').forEach(x => x.classList.remove('selecionado'));
+        el.classList.add('selecionado');
+        figSelecionada = f.arquivo;
+      };
+      divFig.appendChild(el);
+    });
+
+    const divAud = document.getElementById('lista-audios');
+    audios.forEach(a => {
+      const el = document.createElement('div');
+      el.className = 'item';
+      el.innerHTML = `🔊 ${a.nome}`;
+      el.onclick = () => {
+        document.querySelectorAll('#lista-audios .item').forEach(x => x.classList.remove('selecionado'));
+        el.classList.add('selecionado');
+        audioSelecionado = a.arquivo;
+        new Audio(a.arquivo).play();
+      };
+      divAud.appendChild(el);
+    });
+
+    async function gerarVideo() {
+      if (!figSelecionada || !audioSelecionado) return alert("Selecione uma figurinha e um áudio!");
+      
+      const status = document.getElementById('status');
+      const btn = document.getElementById('btn-gerar');
+      const btnZap = document.getElementById('btn-compartilhar');
+      
+      btn.disabled = true;
+      btnZap.style.display = 'none';
+      status.innerText = "Gerando arquivo... aguarde o áudio terminar.";
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      const img = new Image();
+      img.src = figSelecionada;
+      await img.decode();
+
+      const audio = new Audio(audioSelecionado);
+      const audioCtx = new AudioContext();
+      const source = audioCtx.createMediaElementSource(audio);
+      const dest = audioCtx.createMediaStreamDestination();
+      source.connect(dest);
+      source.connect(audioCtx.destination);
+
+      const stream = new MediaStream([
+        ...canvas.captureStream(30).getVideoTracks(),
+        ...dest.stream.getAudioTracks()
+      ]);
+
+      const mimeType = MediaRecorder.isTypeSupported('video/mp4') ? 'video/mp4' : 'video/webm';
+      const extensao = mimeType === 'video/mp4' ? 'mp4' : 'webm';
+
+      const recorder = new MediaRecorder(stream, { mimeType });
+      const chunks = [];
+      recorder.ondataavailable = e => chunks.push(e.data);
+      
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: mimeType });
+        arquivoGerado = new File([blob], `figurinha-som.${extensao}`, { type: mimeType });
+
+        const url = URL.createObjectURL(blob);
+        const video = document.getElementById('resultado');
+        video.src = url;
+        video.style.display = 'block';
+        
+        btnZap.style.display = 'inline-block';
+        status.innerText = "Pronto! Toque abaixo para enviar.";
+        btn.disabled = false;
+      };
+
+      recorder.start();
+      audio.play();
+
+      const desenhar = setInterval(() => {
+        ctx.fillStyle = "#121212";
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.drawImage(img, 56, 56, 400, 400);
+      }, 33);
+
+      audio.onended = () => {
+        clearInterval(desenhar);
+        recorder.stop();
+      };
+    }
+
+    document.getElementById('btn-compartilhar').onclick = async () => {
+      if (!arquivoGerado) return;
+      if (navigator.canShare && navigator.canShare({ files: [arquivoGerado] })) {
+        try {
+          await navigator.share({ files: [arquivoGerado], title: 'Figurinha com Som' });
+        } catch (erro) {}
+      } else {
+        alert("Use o Chrome no Android ou Safari no iPhone para enviar direto.");
+      }
+    };
+  </script>
+</body>
+</html>
